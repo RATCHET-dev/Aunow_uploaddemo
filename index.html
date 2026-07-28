@@ -6,6 +6,9 @@
 <title>AUN Student Registration</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.0.4/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
   :root{
     --bg:#0f1115; --panel:#171a21; --border:#2a2f3a; --text:#e8eaed;
@@ -22,10 +25,18 @@
     display:flex; justify-content:space-between; align-items:center;
   }
   header h1{font-size:20px; margin:0;}
-  header .school-tag{
+  header .tags{display:flex; gap:10px; align-items:center;}
+  .school-tag{
     font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--accent);
     border:1px solid var(--accent); padding:4px 10px; border-radius:6px;
   }
+  .live-dot{
+    display:inline-flex; align-items:center; gap:6px; font-size:11px;
+    font-family:'IBM Plex Mono',monospace; color:var(--muted);
+  }
+  .live-dot .dot{width:7px; height:7px; border-radius:50%; background:var(--muted);}
+  .live-dot.connected .dot{background:var(--accent2); box-shadow:0 0 6px var(--accent2);}
+  .live-dot.connected{color:var(--accent2);}
   main{max-width:760px; margin:0 auto; padding:32px 20px;}
   .panel{
     background:var(--panel); border:1px solid var(--border); border-radius:12px;
@@ -46,7 +57,8 @@
   }
   button.secondary{background:transparent; border:1px solid var(--border); color:var(--text);}
   button.danger{background:transparent; border:1px solid var(--danger); color:var(--danger);}
-  button:hover{opacity:0.9;}
+  button:disabled{opacity:0.5; cursor:not-allowed;}
+  button:hover:not(:disabled){opacity:0.9;}
   .row{display:flex; gap:12px; flex-wrap:wrap;}
   table{width:100%; border-collapse:collapse; margin-top:10px;}
   th, td{
@@ -61,6 +73,7 @@
   .tag.aun{background:rgba(34,197,94,0.15); color:var(--accent2);}
   .tag.other{background:rgba(138,143,154,0.15); color:var(--muted);}
   .error{color:var(--danger); font-size:13px; margin:-8px 0 12px;}
+  .hint{color:var(--accent2); font-size:13px; margin:-8px 0 12px;}
   .hidden{display:none !important;}
   .muted-note{color:var(--muted); font-size:12px; margin-top:8px;}
   #dropzone{
@@ -68,19 +81,40 @@
     color:var(--muted); cursor:pointer; margin-bottom:14px;
   }
   #dropzone.drag{border-color:var(--accent); color:var(--accent);}
+  .progress{
+    height:6px; background:#0f1115; border-radius:3px; overflow:hidden; margin:10px 0;
+    border:1px solid var(--border);
+  }
+  .progress-bar{height:100%; background:var(--accent); width:0%; transition:width 0.2s;}
 </style>
 </head>
 <body>
 
 <header>
   <h1>AUN Student Registration</h1>
-  <div id="headerTag" class="school-tag hidden mono"></div>
+  <div class="tags">
+    <div id="liveDot" class="live-dot"><span class="dot"></span><span id="liveText">offline</span></div>
+    <div id="headerTag" class="school-tag hidden mono"></div>
+  </div>
 </header>
 
 <main>
 
+  <!-- SETUP PANEL: Supabase connection -->
+  <div id="setupPanel" class="panel">
+    <h2>Connect Database (one-time setup)</h2>
+    <label>Supabase Project URL</label>
+    <input id="supaUrl" type="text" placeholder="https://xxxxx.supabase.co">
+    <label>Supabase anon public key</label>
+    <input id="supaKey" type="text" placeholder="eyJhbGciOi...">
+    <div id="setupError" class="error hidden"></div>
+    <div id="setupHint" class="hint hidden"></div>
+    <button onclick="connectSupabase()">Connect</button>
+    <p class="muted-note">Find these in your Supabase project under Settings → API. Run <span class="mono">supabase_schema.sql</span> in the SQL Editor first. Saved in this browser after connecting once.</p>
+  </div>
+
   <!-- LOGIN PANEL -->
-  <div id="loginPanel" class="panel">
+  <div id="loginPanel" class="panel hidden">
     <h2>Dean Login</h2>
     <label>Email</label>
     <input id="loginEmail" type="text" placeholder="dean.eng">
@@ -102,17 +136,20 @@
     <div class="panel">
       <h2>Add Students</h2>
 
-      <label>Paste text containing emails (from a form, spreadsheet, chat log, etc.)</label>
+      <label>Paste text containing emails</label>
       <textarea id="pasteText" placeholder="Paste any text here — e.g. a list of names and emails"></textarea>
       <div class="row">
         <button onclick="extractFromText()">Extract Emails</button>
       </div>
 
       <div style="margin-top:18px;">
-        <label>Or upload an image of an email/screenshot (simulated scan — type what it says)</label>
-        <div id="dropzone">Click or drop an image here</div>
-        <input id="imageInput" type="file" accept="image/*" class="hidden">
-        <textarea id="ocrFallback" placeholder="Since this is a simulated scan, type/paste the text visible in the image here, then click Extract Emails" class="hidden"></textarea>
+        <label>Or upload an image / PDF — text is read automatically</label>
+        <div id="dropzone">Click or drop an image or PDF here</div>
+        <input id="fileInput" type="file" accept="image/*,application/pdf" class="hidden">
+        <div id="progressWrap" class="hidden">
+          <div class="progress"><div id="progressBar" class="progress-bar"></div></div>
+          <p id="progressText" class="muted-note">Reading file…</p>
+        </div>
       </div>
 
       <div id="extractResult" class="muted-note"></div>
@@ -138,7 +175,7 @@
 </main>
 
 <script>
-// ---------- Demo dean accounts (hardcoded — no backend required) ----------
+// ---------- Demo dean accounts (login only — data itself lives in Supabase) ----------
 const DEANS = {
   "dean.eng":  { password: "dean.eng123",  school: "Engineering" },
   "dean.arts": { password: "dean.arts123", school: "Arts & Sciences" },
@@ -148,16 +185,75 @@ const DEANS = {
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 
+let supabase = null;
 let currentSchool = null;
+let realtimeChannel = null;
+let currentStudents = [];
 
-// ---------- Storage helpers (localStorage, per-browser) ----------
-function loadStudents(){
-  try{ return JSON.parse(localStorage.getItem("aun_students") || "[]"); }
-  catch(e){ return []; }
+// ---------- Setup / connect ----------
+function setLive(connected){
+  const dot = document.getElementById("liveDot");
+  const text = document.getElementById("liveText");
+  if(connected){
+    dot.classList.add("connected");
+    text.textContent = "live";
+  } else {
+    dot.classList.remove("connected");
+    text.textContent = "offline";
+  }
 }
-function saveStudents(list){
-  localStorage.setItem("aun_students", JSON.stringify(list));
+
+async function connectSupabase(){
+  const url = document.getElementById("supaUrl").value.trim();
+  const key = document.getElementById("supaKey").value.trim();
+  const errEl = document.getElementById("setupError");
+  const hintEl = document.getElementById("setupHint");
+  errEl.classList.add("hidden");
+  hintEl.classList.add("hidden");
+
+  if(!url || !key){
+    errEl.textContent = "Enter both the Project URL and anon key.";
+    errEl.classList.remove("hidden");
+    return;
+  }
+
+  try{
+    supabase = window.supabase.createClient(url, key);
+    const { error } = await supabase.from("students").select("id").limit(1);
+    if(error) throw error;
+  }catch(e){
+    errEl.textContent = "Couldn't connect: " + (e.message || e);
+    errEl.classList.remove("hidden");
+    supabase = null;
+    return;
+  }
+
+  localStorage.setItem("aun_supa_url", url);
+  localStorage.setItem("aun_supa_key", key);
+  hintEl.textContent = "Connected!";
+  hintEl.classList.remove("hidden");
+  setLive(true);
+
+  document.getElementById("setupPanel").classList.add("hidden");
+  document.getElementById("loginPanel").classList.remove("hidden");
+
+  const savedSchool = sessionStorage.getItem("aun_session_school");
+  if(savedSchool){
+    currentSchool = savedSchool;
+    showApp();
+  }
 }
+
+window.addEventListener("load", () => {
+  const url = localStorage.getItem("aun_supa_url");
+  const key = localStorage.getItem("aun_supa_key");
+  if(url && key){
+    document.getElementById("supaUrl").value = url;
+    document.getElementById("supaKey").value = key;
+    connectSupabase();
+  }
+  setupDropzone();
+});
 
 // ---------- Auth ----------
 function doLogin(){
@@ -180,6 +276,10 @@ function doLogin(){
 function logout(){
   currentSchool = null;
   sessionStorage.removeItem("aun_session_school");
+  if(realtimeChannel){
+    supabase.removeChannel(realtimeChannel);
+    realtimeChannel = null;
+  }
   document.getElementById("loginPanel").classList.remove("hidden");
   document.getElementById("appPanel").classList.add("hidden");
   document.getElementById("headerTag").classList.add("hidden");
@@ -187,70 +287,104 @@ function logout(){
   document.getElementById("loginPassword").value = "";
 }
 
-function showApp(){
+async function showApp(){
   document.getElementById("loginPanel").classList.add("hidden");
   document.getElementById("appPanel").classList.remove("hidden");
   const tag = document.getElementById("headerTag");
   tag.textContent = currentSchool;
   tag.classList.remove("hidden");
   document.getElementById("rosterSchool").textContent = currentSchool;
+
+  await loadRoster();
+  subscribeRealtime();
+}
+
+// ---------- Data loading + realtime ----------
+async function loadRoster(){
+  const { data, error } = await supabase
+    .from("students")
+    .select("*")
+    .eq("school", currentSchool)
+    .order("created_at", { ascending: false });
+
+  if(error){
+    console.error(error);
+    return;
+  }
+  currentStudents = data || [];
   renderRoster();
 }
 
-// restore session on reload
-window.addEventListener("load", () => {
-  const saved = sessionStorage.getItem("aun_session_school");
-  if(saved){
-    currentSchool = saved;
-    showApp();
-  }
-  setupDropzone();
-});
+function subscribeRealtime(){
+  if(realtimeChannel) supabase.removeChannel(realtimeChannel);
+
+  realtimeChannel = supabase
+    .channel("students-changes-" + currentSchool.replace(/\s+/g,'_'))
+    .on("postgres_changes",
+      { event: "*", schema: "public", table: "students", filter: `school=eq.${currentSchool}` },
+      (payload) => {
+        if(payload.eventType === "INSERT"){
+          if(!currentStudents.some(s => s.id === payload.new.id)){
+            currentStudents.unshift(payload.new);
+          }
+        } else if(payload.eventType === "DELETE"){
+          currentStudents = currentStudents.filter(s => s.id !== payload.old.id);
+        }
+        renderRoster();
+      }
+    )
+    .subscribe();
+}
 
 // ---------- Extraction ----------
-function extractFromText(){
+async function saveEmails(emails, source){
+  const unique = [...new Set(emails.map(e => e.toLowerCase()))];
+  if(unique.length === 0) return 0;
+
+  const existingEmails = new Set(currentStudents.map(s => s.email));
+  const rows = [];
+  unique.forEach(email => {
+    if(existingEmails.has(email)) return;
+    const domain = email.split("@")[1] || "unknown";
+    rows.push({
+      email,
+      domain,
+      domain_tag: domain === "aun.edu.ng" ? "aun" : "other",
+      school: currentSchool,
+      source
+    });
+  });
+
+  if(rows.length === 0) return 0;
+
+  const { error } = await supabase.from("students").insert(rows);
+  if(error){
+    console.error(error);
+    document.getElementById("extractResult").textContent = "Error saving: " + error.message;
+    return 0;
+  }
+  return rows.length;
+}
+
+async function extractFromText(){
   const pasteText = document.getElementById("pasteText").value;
-  const ocrText = document.getElementById("ocrFallback").value;
-  const combined = (pasteText + "\n" + ocrText);
-  const found = combined.match(EMAIL_REGEX) || [];
+  const found = pasteText.match(EMAIL_REGEX) || [];
   const unique = [...new Set(found.map(e => e.toLowerCase()))];
 
   if(unique.length === 0){
     document.getElementById("extractResult").textContent = "No email addresses found.";
     return;
   }
-
-  const students = loadStudents();
-  let added = 0;
-  unique.forEach(email => {
-    const exists = students.some(s => s.email === email && s.school === currentSchool);
-    if(exists) return;
-    const domain = email.split("@")[1] || "unknown";
-    let domainTag = "other";
-    if(domain === "aun.edu.ng") domainTag = "aun";
-    students.push({
-      email,
-      domain,
-      domainTag,
-      school: currentSchool,
-      source: ocrText.trim() ? "image_ocr" : "pasted_text",
-      created_at: new Date().toISOString()
-    });
-    added++;
-  });
-  saveStudents(students);
+  const added = await saveEmails(unique, "pasted_text");
   document.getElementById("extractResult").textContent =
     `Found ${unique.length} email(s), added ${added} new student(s) to ${currentSchool}.`;
   document.getElementById("pasteText").value = "";
-  document.getElementById("ocrFallback").value = "";
-  renderRoster();
 }
 
-// ---------- Simulated image "scan" ----------
+// ---------- Real file reading: images via Tesseract OCR, PDFs via pdf.js ----------
 function setupDropzone(){
   const dz = document.getElementById("dropzone");
-  const input = document.getElementById("imageInput");
-  const fallback = document.getElementById("ocrFallback");
+  const input = document.getElementById("fileInput");
 
   dz.addEventListener("click", () => input.click());
   dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
@@ -258,57 +392,146 @@ function setupDropzone(){
   dz.addEventListener("drop", e => {
     e.preventDefault();
     dz.classList.remove("drag");
-    handleImage(e.dataTransfer.files[0]);
+    handleFile(e.dataTransfer.files[0]);
   });
-  input.addEventListener("change", e => handleImage(e.target.files[0]));
+  input.addEventListener("change", e => handleFile(e.target.files[0]));
+}
 
-  function handleImage(file){
-    if(!file) return;
-    dz.textContent = `Loaded: ${file.name} — since this is a simulated scan, type the visible text below:`;
-    fallback.classList.remove("hidden");
-    fallback.focus();
+function setProgress(pct, label){
+  const wrap = document.getElementById("progressWrap");
+  wrap.classList.remove("hidden");
+  document.getElementById("progressBar").style.width = pct + "%";
+  document.getElementById("progressText").textContent = label;
+}
+function hideProgress(){
+  document.getElementById("progressWrap").classList.add("hidden");
+}
+
+async function handleFile(file){
+  if(!file) return;
+  const resultEl = document.getElementById("extractResult");
+  resultEl.textContent = "";
+
+  if(!supabase){
+    resultEl.textContent = "Connect the database first.";
+    return;
   }
+
+  try{
+    let text = "";
+    if(file.type === "application/pdf"){
+      text = await extractPdfText(file);
+    } else if(file.type.startsWith("image/")){
+      text = await extractImageText(file);
+    } else {
+      resultEl.textContent = "Unsupported file type — use an image or PDF.";
+      return;
+    }
+
+    hideProgress();
+    const found = text.match(EMAIL_REGEX) || [];
+    const unique = [...new Set(found.map(e => e.toLowerCase()))];
+
+    if(unique.length === 0){
+      resultEl.textContent = "Read the file but found no email addresses in it.";
+      return;
+    }
+    const source = file.type === "application/pdf" ? "pdf_extract" : "image_ocr";
+    const added = await saveEmails(unique, source);
+    resultEl.textContent = `Read ${file.name}: found ${unique.length} email(s), added ${added} new student(s).`;
+  }catch(e){
+    hideProgress();
+    console.error(e);
+    resultEl.textContent = "Couldn't read that file: " + (e.message || e);
+  }
+}
+
+async function extractImageText(file){
+  setProgress(5, "Loading OCR engine…");
+  const result = await Tesseract.recognize(file, "eng", {
+    logger: m => {
+      if(m.status === "recognizing text"){
+        setProgress(Math.round(m.progress * 100), "Reading image… " + Math.round(m.progress * 100) + "%");
+      }
+    }
+  });
+  return result.data.text || "";
+}
+
+async function extractPdfText(file){
+  setProgress(10, "Opening PDF…");
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+  let fullText = "";
+  for(let i = 1; i <= pdf.numPages; i++){
+    setProgress(10 + Math.round((i / pdf.numPages) * 60), `Reading page ${i} of ${pdf.numPages}…`);
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    const pageText = content.items.map(item => item.str).join(" ");
+    fullText += pageText + "\n";
+  }
+
+  if(fullText.trim().length < 5){
+    setProgress(75, "No text layer found — running OCR on pages…");
+    for(let i = 1; i <= pdf.numPages; i++){
+      const page = await pdf.getPage(i);
+      const viewport = page.getViewport({ scale: 2 });
+      const canvas = document.createElement("canvas");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      const ctx = canvas.getContext("2d");
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const blob = await new Promise(res => canvas.toBlob(res));
+      const { data } = await Tesseract.recognize(blob, "eng");
+      fullText += (data.text || "") + "\n";
+    }
+  }
+
+  return fullText;
 }
 
 // ---------- Roster rendering ----------
 function renderRoster(){
-  const students = loadStudents().filter(s => s.school === currentSchool);
   const body = document.getElementById("rosterBody");
   const empty = document.getElementById("emptyRoster");
   body.innerHTML = "";
 
-  if(students.length === 0){
+  if(currentStudents.length === 0){
     empty.classList.remove("hidden");
     return;
   }
   empty.classList.add("hidden");
 
-  students.slice().reverse().forEach(s => {
+  currentStudents.forEach(s => {
     const tr = document.createElement("tr");
     const dateStr = new Date(s.created_at).toLocaleDateString();
+    const sourceLabel = { pasted_text: "pasted text", image_ocr: "image", pdf_extract: "PDF" }[s.source] || s.source;
     tr.innerHTML = `
       <td>${escapeHtml(s.email)}</td>
-      <td><span class="tag ${s.domainTag === 'aun' ? 'aun' : 'other'}">${escapeHtml(s.domain)}</span></td>
-      <td>${s.source === 'image_ocr' ? 'image' : 'pasted text'}</td>
+      <td><span class="tag ${s.domain_tag === 'aun' ? 'aun' : 'other'}">${escapeHtml(s.domain)}</span></td>
+      <td>${sourceLabel}</td>
       <td>${dateStr}</td>
-      <td><button class="danger" style="padding:4px 10px; font-size:12px;" onclick="removeStudent('${encodeURIComponent(s.email)}')">Remove</button></td>
+      <td><button class="danger" style="padding:4px 10px; font-size:12px;" onclick="removeStudent('${s.id}')">Remove</button></td>
     `;
     body.appendChild(tr);
   });
 }
 
-function removeStudent(encodedEmail){
-  const email = decodeURIComponent(encodedEmail);
-  let students = loadStudents();
-  students = students.filter(s => !(s.email === email && s.school === currentSchool));
-  saveStudents(students);
+async function removeStudent(id){
+  const { error } = await supabase.from("students").delete().eq("id", id);
+  if(error){
+    console.error(error);
+    return;
+  }
+  currentStudents = currentStudents.filter(s => s.id !== id);
   renderRoster();
 }
 
 function exportCSV(){
-  const students = loadStudents().filter(s => s.school === currentSchool);
   let csv = "email,domain,source,created_at\n";
-  students.forEach(s => {
+  currentStudents.forEach(s => {
     csv += `${s.email},${s.domain},${s.source},${s.created_at}\n`;
   });
   const blob = new Blob([csv], { type: "text/csv" });
