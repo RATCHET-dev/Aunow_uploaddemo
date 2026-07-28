@@ -185,7 +185,7 @@ const DEANS = {
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 
-let supabase = null;
+let sb = null;
 let currentSchool = null;
 let realtimeChannel = null;
 let currentStudents = [];
@@ -218,13 +218,13 @@ async function connectSupabase(){
   }
 
   try{
-    supabase = window.supabase.createClient(url, key);
-    const { error } = await supabase.from("students").select("id").limit(1);
+    sb = window.supabase.createClient(url, key);
+    const { error } = await sb.from("students").select("id").limit(1);
     if(error) throw error;
   }catch(e){
     errEl.textContent = "Couldn't connect: " + (e.message || e);
     errEl.classList.remove("hidden");
-    supabase = null;
+    sb = null;
     return;
   }
 
@@ -277,7 +277,7 @@ function logout(){
   currentSchool = null;
   sessionStorage.removeItem("aun_session_school");
   if(realtimeChannel){
-    supabase.removeChannel(realtimeChannel);
+    sb.removeChannel(realtimeChannel);
     realtimeChannel = null;
   }
   document.getElementById("loginPanel").classList.remove("hidden");
@@ -301,7 +301,7 @@ async function showApp(){
 
 // ---------- Data loading + realtime ----------
 async function loadRoster(){
-  const { data, error } = await supabase
+  const { data, error } = await sb
     .from("students")
     .select("*")
     .eq("school", currentSchool)
@@ -316,9 +316,9 @@ async function loadRoster(){
 }
 
 function subscribeRealtime(){
-  if(realtimeChannel) supabase.removeChannel(realtimeChannel);
+  if(realtimeChannel) sb.removeChannel(realtimeChannel);
 
-  realtimeChannel = supabase
+  realtimeChannel = sb
     .channel("students-changes-" + currentSchool.replace(/\s+/g,'_'))
     .on("postgres_changes",
       { event: "*", schema: "public", table: "students", filter: `school=eq.${currentSchool}` },
@@ -357,7 +357,7 @@ async function saveEmails(emails, source){
 
   if(rows.length === 0) return 0;
 
-  const { error } = await supabase.from("students").insert(rows);
+  const { error } = await sb.from("students").insert(rows);
   if(error){
     console.error(error);
     document.getElementById("extractResult").textContent = "Error saving: " + error.message;
@@ -412,7 +412,7 @@ async function handleFile(file){
   const resultEl = document.getElementById("extractResult");
   resultEl.textContent = "";
 
-  if(!supabase){
+  if(!sb){
     resultEl.textContent = "Connect the database first.";
     return;
   }
@@ -520,7 +520,7 @@ function renderRoster(){
 }
 
 async function removeStudent(id){
-  const { error } = await supabase.from("students").delete().eq("id", id);
+  const { error } = await sb.from("students").delete().eq("id", id);
   if(error){
     console.error(error);
     return;
