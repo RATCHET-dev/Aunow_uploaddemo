@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AUN Student Registration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --border:#2a2f3a; --text:#e8eaed;
+    --muted:#8a8f9a; --accent:#4f8cff; --accent2:#22c55e; --danger:#ef4444;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:'Space Grotesk',sans-serif; min-height:100vh;
+  }
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  header{
+    padding:24px 32px; border-bottom:1px solid var(--border);
+    display:flex; justify-content:space-between; align-items:center;
+  }
+  header h1{font-size:20px; margin:0;}
+  header .school-tag{
+    font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--accent);
+    border:1px solid var(--accent); padding:4px 10px; border-radius:6px;
+  }
+  main{max-width:760px; margin:0 auto; padding:32px 20px;}
+  .panel{
+    background:var(--panel); border:1px solid var(--border); border-radius:12px;
+    padding:24px; margin-bottom:20px;
+  }
+  .panel h2{margin-top:0; font-size:16px; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em;}
+  label{display:block; font-size:13px; color:var(--muted); margin-bottom:6px;}
+  input, textarea, select{
+    width:100%; padding:10px 12px; background:#0f1115; border:1px solid var(--border);
+    color:var(--text); border-radius:8px; font-family:'IBM Plex Mono',monospace; font-size:14px;
+    margin-bottom:14px;
+  }
+  textarea{min-height:110px; resize:vertical;}
+  button{
+    background:var(--accent); color:#fff; border:none; padding:10px 18px;
+    border-radius:8px; font-family:'Space Grotesk',sans-serif; font-weight:500;
+    cursor:pointer; font-size:14px;
+  }
+  button.secondary{background:transparent; border:1px solid var(--border); color:var(--text);}
+  button.danger{background:transparent; border:1px solid var(--danger); color:var(--danger);}
+  button:hover{opacity:0.9;}
+  .row{display:flex; gap:12px; flex-wrap:wrap;}
+  table{width:100%; border-collapse:collapse; margin-top:10px;}
+  th, td{
+    text-align:left; padding:10px 8px; border-bottom:1px solid var(--border);
+    font-family:'IBM Plex Mono',monospace; font-size:13px;
+  }
+  th{color:var(--muted); font-weight:500;}
+  .tag{
+    display:inline-block; padding:2px 8px; border-radius:5px; font-size:11px;
+    font-family:'IBM Plex Mono',monospace;
+  }
+  .tag.aun{background:rgba(34,197,94,0.15); color:var(--accent2);}
+  .tag.other{background:rgba(138,143,154,0.15); color:var(--muted);}
+  .error{color:var(--danger); font-size:13px; margin:-8px 0 12px;}
+  .hidden{display:none !important;}
+  .muted-note{color:var(--muted); font-size:12px; margin-top:8px;}
+  #dropzone{
+    border:2px dashed var(--border); border-radius:10px; padding:24px; text-align:center;
+    color:var(--muted); cursor:pointer; margin-bottom:14px;
+  }
+  #dropzone.drag{border-color:var(--accent); color:var(--accent);}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>AUN Student Registration</h1>
+  <div id="headerTag" class="school-tag hidden mono"></div>
+</header>
+
+<main>
+
+  <!-- LOGIN PANEL -->
+  <div id="loginPanel" class="panel">
+    <h2>Dean Login</h2>
+    <label>Email</label>
+    <input id="loginEmail" type="text" placeholder="dean.eng">
+    <label>Password</label>
+    <input id="loginPassword" type="password" placeholder="••••••••">
+    <div id="loginError" class="error hidden"></div>
+    <button onclick="doLogin()">Log In</button>
+    <p class="muted-note">Demo accounts:<br>
+      dean.eng / dean.eng123 — Engineering<br>
+      dean.arts / dean.arts123 — Arts &amp; Sciences<br>
+      dean.biz / dean.biz123 — Business<br>
+      dean.law / dean.law123 — Law
+    </p>
+  </div>
+
+  <!-- APP PANEL (shown after login) -->
+  <div id="appPanel" class="hidden">
+
+    <div class="panel">
+      <h2>Add Students</h2>
+
+      <label>Paste text containing emails (from a form, spreadsheet, chat log, etc.)</label>
+      <textarea id="pasteText" placeholder="Paste any text here — e.g. a list of names and emails"></textarea>
+      <div class="row">
+        <button onclick="extractFromText()">Extract Emails</button>
+      </div>
+
+      <div style="margin-top:18px;">
+        <label>Or upload an image of an email/screenshot (simulated scan — type what it says)</label>
+        <div id="dropzone">Click or drop an image here</div>
+        <input id="imageInput" type="file" accept="image/*" class="hidden">
+        <textarea id="ocrFallback" placeholder="Since this is a simulated scan, type/paste the text visible in the image here, then click Extract Emails" class="hidden"></textarea>
+      </div>
+
+      <div id="extractResult" class="muted-note"></div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between; align-items:center;">
+        <h2 style="margin:0;">Roster — <span id="rosterSchool"></span></h2>
+        <button class="secondary" onclick="exportCSV()">Export CSV</button>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Email</th><th>Domain</th><th>Source</th><th>Added</th><th></th></tr>
+        </thead>
+        <tbody id="rosterBody"></tbody>
+      </table>
+      <p id="emptyRoster" class="muted-note hidden">No students registered yet.</p>
+    </div>
+
+    <button class="secondary" onclick="logout()">Log Out</button>
+  </div>
+
+</main>
+
+<script>
+// ---------- Demo dean accounts (hardcoded — no backend required) ----------
+const DEANS = {
+  "dean.eng":  { password: "dean.eng123",  school: "Engineering" },
+  "dean.arts": { password: "dean.arts123", school: "Arts & Sciences" },
+  "dean.biz":  { password: "dean.biz123",  school: "Business" },
+  "dean.law":  { password: "dean.law123",  school: "Law" },
+};
+
+const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+
+let currentSchool = null;
+
+// ---------- Storage helpers (localStorage, per-browser) ----------
+function loadStudents(){
+  try{ return JSON.parse(localStorage.getItem("aun_students") || "[]"); }
+  catch(e){ return []; }
+}
+function saveStudents(list){
+  localStorage.setItem("aun_students", JSON.stringify(list));
+}
+
+// ---------- Auth ----------
+function doLogin(){
+  const email = document.getElementById("loginEmail").value.trim().toLowerCase();
+  const pass = document.getElementById("loginPassword").value;
+  const errEl = document.getElementById("loginError");
+
+  const acct = DEANS[email];
+  if(!acct || acct.password !== pass){
+    errEl.textContent = "Invalid email or password.";
+    errEl.classList.remove("hidden");
+    return;
+  }
+  errEl.classList.add("hidden");
+  currentSchool = acct.school;
+  sessionStorage.setItem("aun_session_school", currentSchool);
+  showApp();
+}
+
+function logout(){
+  currentSchool = null;
+  sessionStorage.removeItem("aun_session_school");
+  document.getElementById("loginPanel").classList.remove("hidden");
+  document.getElementById("appPanel").classList.add("hidden");
+  document.getElementById("headerTag").classList.add("hidden");
+  document.getElementById("loginEmail").value = "";
+  document.getElementById("loginPassword").value = "";
+}
+
+function showApp(){
+  document.getElementById("loginPanel").classList.add("hidden");
+  document.getElementById("appPanel").classList.remove("hidden");
+  const tag = document.getElementById("headerTag");
+  tag.textContent = currentSchool;
+  tag.classList.remove("hidden");
+  document.getElementById("rosterSchool").textContent = currentSchool;
+  renderRoster();
+}
+
+// restore session on reload
+window.addEventListener("load", () => {
+  const saved = sessionStorage.getItem("aun_session_school");
+  if(saved){
+    currentSchool = saved;
+    showApp();
+  }
+  setupDropzone();
+});
+
+// ---------- Extraction ----------
+function extractFromText(){
+  const pasteText = document.getElementById("pasteText").value;
+  const ocrText = document.getElementById("ocrFallback").value;
+  const combined = (pasteText + "\n" + ocrText);
+  const found = combined.match(EMAIL_REGEX) || [];
+  const unique = [...new Set(found.map(e => e.toLowerCase()))];
+
+  if(unique.length === 0){
+    document.getElementById("extractResult").textContent = "No email addresses found.";
+    return;
+  }
+
+  const students = loadStudents();
+  let added = 0;
+  unique.forEach(email => {
+    const exists = students.some(s => s.email === email && s.school === currentSchool);
+    if(exists) return;
+    const domain = email.split("@")[1] || "unknown";
+    let domainTag = "other";
+    if(domain === "aun.edu.ng") domainTag = "aun";
+    students.push({
+      email,
+      domain,
+      domainTag,
+      school: currentSchool,
+      source: ocrText.trim() ? "image_ocr" : "pasted_text",
+      created_at: new Date().toISOString()
+    });
+    added++;
+  });
+  saveStudents(students);
+  document.getElementById("extractResult").textContent =
+    `Found ${unique.length} email(s), added ${added} new student(s) to ${currentSchool}.`;
+  document.getElementById("pasteText").value = "";
+  document.getElementById("ocrFallback").value = "";
+  renderRoster();
+}
+
+// ---------- Simulated image "scan" ----------
+function setupDropzone(){
+  const dz = document.getElementById("dropzone");
+  const input = document.getElementById("imageInput");
+  const fallback = document.getElementById("ocrFallback");
+
+  dz.addEventListener("click", () => input.click());
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+  dz.addEventListener("drop", e => {
+    e.preventDefault();
+    dz.classList.remove("drag");
+    handleImage(e.dataTransfer.files[0]);
+  });
+  input.addEventListener("change", e => handleImage(e.target.files[0]));
+
+  function handleImage(file){
+    if(!file) return;
+    dz.textContent = `Loaded: ${file.name} — since this is a simulated scan, type the visible text below:`;
+    fallback.classList.remove("hidden");
+    fallback.focus();
+  }
+}
+
+// ---------- Roster rendering ----------
+function renderRoster(){
+  const students = loadStudents().filter(s => s.school === currentSchool);
+  const body = document.getElementById("rosterBody");
+  const empty = document.getElementById("emptyRoster");
+  body.innerHTML = "";
+
+  if(students.length === 0){
+    empty.classList.remove("hidden");
+    return;
+  }
+  empty.classList.add("hidden");
+
+  students.slice().reverse().forEach(s => {
+    const tr = document.createElement("tr");
+    const dateStr = new Date(s.created_at).toLocaleDateString();
+    tr.innerHTML = `
+      <td>${escapeHtml(s.email)}</td>
+      <td><span class="tag ${s.domainTag === 'aun' ? 'aun' : 'other'}">${escapeHtml(s.domain)}</span></td>
+      <td>${s.source === 'image_ocr' ? 'image' : 'pasted text'}</td>
+      <td>${dateStr}</td>
+      <td><button class="danger" style="padding:4px 10px; font-size:12px;" onclick="removeStudent('${encodeURIComponent(s.email)}')">Remove</button></td>
+    `;
+    body.appendChild(tr);
+  });
+}
+
+function removeStudent(encodedEmail){
+  const email = decodeURIComponent(encodedEmail);
+  let students = loadStudents();
+  students = students.filter(s => !(s.email === email && s.school === currentSchool));
+  saveStudents(students);
+  renderRoster();
+}
+
+function exportCSV(){
+  const students = loadStudents().filter(s => s.school === currentSchool);
+  let csv = "email,domain,source,created_at\n";
+  students.forEach(s => {
+    csv += `${s.email},${s.domain},${s.source},${s.created_at}\n`;
+  });
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${currentSchool.replace(/\s+/g,'_')}_roster.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function escapeHtml(str){
+  const div = document.createElement("div");
+  div.textContent = str;
+  return div.innerHTML;
+}
+</script>
+
+</body>
+</html>
